@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.cpit.batch.service.business.es.repository.MerchSyncTaskRepository">
+
+    <!-- 获取商户信息表的总数 -->
+    <select id="countMerchData" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM merchant_info
+    </select>
+
+    <!-- 获取重试表的记录数 -->
+    <select id="countRetry" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM smkq_merch_sync_failed_doc
+    </select>
+
+    <!-- 根据索引名和重试状态查询重试记录数 -->
+    <select id="queryRetryCount" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM smkq_merch_sync_failed_doc
+        WHERE index_name = #{indexName}
+          AND retry_status = #{retryStatus}
+    </select>
+</mapper>

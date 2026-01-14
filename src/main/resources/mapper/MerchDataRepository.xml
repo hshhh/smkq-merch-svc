@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.cpit.batch.service.business.es.repository.MerchDataRepository">
+
+    <!-- 根据分区分页查询商户信息 -->
+    <select id="selectByPartitionAndPage" resultType="com.cpit.batch.service.business.es.entity.MerchantShort">
+        SELECT
+            id,
+            merch_no AS merchNo,
+            merch_nm AS merchNm,
+            mcc_lev1_category_nm AS mccLev1CategoryNm,
+            mcc_lev2_category_nm AS mccLev2CategoryNm,
+            tag_ids AS tagIds,
+            tag_names AS tagNames,
+            star_lev_nm AS starLevNm,
+            inst_nm AS instNm,
+            inst_no AS instNo,
+            inst_code AS instCode,
+            district_name AS districtName,
+            city_name AS cityName,
+            province_name AS provinceName,
+            mcc_lev1_category_cd AS mccLev1CategoryCd,
+            mcc_lev2_category_cd AS mccLev2CategoryCd,
+            ancestor_chain,
+            tag_version AS tagVersion
+        FROM merchant_info
+        WHERE id > #{lastId}
+          AND MOD(id, #{partitions}) = #{index}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 查询单个商户简单信息 -->
+    <select id="selectMerchShort" resultType="com.cpit.batch.service.business.es.entity.MerchantShort">
+        SELECT
+            id,
+            merch_no AS merchNo,
+            merch_nm AS merchNm,
+            mcc_lev1_category_nm AS mccLev1CategoryNm,
+            mcc_lev2_category_nm AS mccLev2CategoryNm,
+            tag_ids AS tagIds,
+            tag_names AS tagNames,
+            star_lev_nm AS starLevNm,
+            inst_nm AS instNm,
+            inst_no AS instNo,
+            inst_code AS instCode,
+            district_name AS districtName,
+            city_name AS cityName,
+            province_name AS provinceName,
+            mcc_lev1_category_cd AS mccLev1CategoryCd,
+            mcc_lev2_category_cd AS mccLev2CategoryCd,
+            ancestor_chain,
+            tag_version AS tagVersion
+        FROM merchant_info
+        WHERE merch_no = #{merchNo}
+    </select>
+
+    <!-- 批量查询商户信息 -->
+    <select id="selectMerchShortBatch" resultType="com.cpit.batch.service.business.es.entity.MerchantShort">
+        SELECT
+            id,
+            merch_no AS merchNo,
+            merch_nm AS merchNm,
+            mcc_lev1_category_nm AS mccLev1CategoryNm,
+            mcc_lev2_category_nm AS mccLev2CategoryNm,
+            tag_ids AS tagIds,
+            tag_names AS tagNames,
+            star_lev_nm AS starLevNm,
+            inst_nm AS instNm,
+            inst_no AS instNo,
+            inst_code AS instCode,
+            district_name AS districtName,
+            city_name AS cityName,
+            province_name AS provinceName,
+            mcc_lev1_category_cd AS mccLev1CategoryCd,
+            mcc_lev2_category_cd AS mccLev2CategoryCd,
+            ancestor_chain,
+            tag_version AS tagVersion
+        FROM merchant_info
+        WHERE merch_no IN
+        <foreach collection="merchNos" item="merchNo" open="(" separator="," close=")">
+            #{merchNo}
+        </foreach>
+    </select>
+</mapper>

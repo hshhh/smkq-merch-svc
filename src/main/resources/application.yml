@@ -1,0 +1,60 @@
+# Spring Boot Application Configuration
+spring:
+  application:
+    name: merchant-es-sync
+
+  # Database Configuration
+  datasource:
+    url: jdbc:postgresql://localhost:5436/postgres
+    username: postgres
+    password: 123456
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  # Elasticsearch Configuration
+  elasticsearch:
+    uris: http://localhost:9200
+    connection-timeout: 10s
+
+  # JSON Configuration
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    serialization:
+      write-dates-as-timestamps: false
+
+# MyBatis Configuration
+mybatis-plus:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.cpit.batch.service.business.es.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# Logging Configuration
+logging:
+  level:
+    root: info
+    com.cpit.batch: debug
+    org.springframework.jdbc: debug
+    org.elasticsearch.client: debug
+
+# Application Specific Configuration
+merchant:
+  sync:
+    batch-size: 100
+    retry:
+      max-attempts: 3
+      delay: 30000
+      exponential-backoff: true
+    partition:
+      count: 10
+      page-size: 1000
+    es:
+      bulk-size: 500
+      refresh-interval: -1

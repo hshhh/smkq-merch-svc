@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.cpit.batch.service.business.es.repository.MerchSyncFailedDocRepository">
+
+    <!-- 根据商户号查询失败记录 -->
+    <select id="selectByMerchNo" resultType="com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc">
+        SELECT * FROM smkq_merch_sync_failed_doc
+        WHERE merch_no = #{merchNo}
+    </select>
+
+    <!-- 批量查询失败记录 -->
+    <select id="selectByMerchNos" resultType="com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc">
+        SELECT * FROM smkq_merch_sync_failed_doc
+        WHERE merch_no IN
+        <foreach collection="merchNoList" item="merchNo" open="(" separator="," close=")">
+            #{merchNo}
+        </foreach>
+    </select>
+
+    <!-- 根据商户号删除失败记录 -->
+    <delete id="deleteByMerchNo">
+        DELETE FROM smkq_merch_sync_failed_doc
+        WHERE merch_no = #{merchNo}
+    </delete>
+
+    <!-- 批量删除失败记录 -->
+    <delete id="deleteBatchByMerchNo">
+        DELETE FROM smkq_merch_sync_failed_doc
+        WHERE merch_no IN
+        <foreach collection="merchNos" item="merchNo" open="(" separator="," close=")">
+            #{merchNo}
+        </foreach>
+    </delete>
+
+    <!-- 根据索引名批量删除失败记录 -->
+    <delete id="deleteBatchByIndexName">
+        DELETE FROM smkq_merch_sync_failed_doc
+        WHERE merch_no IN
+        <foreach collection="merchNos" item="merchNo" open="(" separator="," close=")">
+            #{merchNo}
+        </foreach>
+        AND index_name = #{indexName}
+    </delete>
+
+    <!-- 查找需要重试的批次 -->
+    <select id="findNeedRetryBatch" resultType="com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc">
+        SELECT * FROM smkq_merch_sync_failed_doc
+        WHERE id > #{lastId}
+          AND retry_status = 0
+          AND next_retry_time &lt;= CURRENT_TIMESTAMP
+        ORDER BY id ASC
+        LIMIT #{batchSize}
+    </select>
+
+    <!-- 查找需要重试的商户 -->
+    <select id="findNeedRetryMerchant" resultType="com.cpit.batch.service.business.es.domain.dto.MerchantFailDTO">
+        SELECT
+            msfd.id,
+            msfd.merch_no AS merchNo,
+            msfd.index_name AS indexName
+        FROM smkq_merch_sync_failed_doc msfd
+        WHERE msfd.id > #{lastId}
+          AND msfd.retry_status = 0
+          AND msfd.next_retry_time &lt;= CURRENT_TIMESTAMP
+        ORDER BY msfd.id ASC
+        LIMIT #{batchSize}
+    </select>
+
+    <!-- 根据索引名查找需要重试的商户 -->
+    <select id="findRetryMerchantByIndexName" resultType="com.cpit.batch.service.business.es.domain.dto.MerchantFailDTO">
+        SELECT
+            msfd.id,
+            msfd.merch_no AS merchNo,
+            msfd.index_name AS indexName
+        FROM smkq_merch_sync_failed_doc msfd
+        WHERE msfd.id > #{lastId}
+          AND msfd.retry_status = 0
+          AND msfd.next_retry_time &lt;= CURRENT_TIMESTAMP
+          AND msfd.index_name = #{indexName}
+        ORDER BY msfd.id ASC
+        LIMIT #{batchSize}
+    </select>
+
+    <!-- 批量保存，有冲突的就更新 -->
+    <insert id="saveBatch" parameterType="java.util.List">
+        INSERT INTO smkq_merch_sync_failed_doc (
+            merch_no, 
+            index_name, 
+            retry_status, 
+            retry_count, 
+            error_message, 
+            next_retry_time, 
+            create_time, 
+            update_time
+        ) VALUES
+        <foreach collection="records" item="record" separator=",">
+            (
+                #{record.merchNo}, 
+                #{record.indexName}, 
+                #{record.retryStatus}, 
+                #{record.retryCount}, 
+                #{record.errorMessage}, 
+                #{record.nextRetryTime}, 
+                CURRENT_TIMESTAMP, 
+                CURRENT_TIMESTAMP
+            )
+        </foreach>
+        ON CONFLICT (merch_no, index_name) DO UPDATE SET
+            retry_status = EXCLUDED.retry_status,
+            retry_count = EXCLUDED.retry_count,
+            error_message = EXCLUDED.error_message,
+            next_retry_time = EXCLUDED.next_retry_time,
+            update_time = CURRENT_TIMESTAMP
+    </insert>
+</mapper>

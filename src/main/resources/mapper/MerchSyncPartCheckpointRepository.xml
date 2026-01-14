@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.cpit.batch.service.business.es.repository.MerchSyncPartCheckpointRepository">
+
+    <!-- 更新断点单调递增 -->
+    <update id="updateCheckpoint" parameterType="java.util.Map">
+        UPDATE smkq_merch_sync_part_checkpoint
+        SET last_id = #{lastId},
+            update_time = CURRENT_TIMESTAMP
+        WHERE task_id = #{taskId}
+          AND partition_id = #{partitionId}
+    </update>
+
+    <!-- 查询最后一个ID -->
+    <select id="selectLastId" resultType="java.lang.Long">
+        SELECT last_id
+        FROM smkq_merch_sync_part_checkpoint
+        WHERE task_id = #{taskId}
+          AND partition_id = #{partitionId}
+    </select>
+</mapper>
