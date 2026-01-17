@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 
 /**
  * 商户同步任务表
+ * @author huangshihao
  */
 @Data
 @EqualsAndHashCode

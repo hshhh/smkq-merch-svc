@@ -1,92 +1,111 @@
 package com.cpit.batch.service.business.es.processor;
 
 import cn.hutool.core.collection.CollectionUtil;
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._helpers.bulk.BulkIngester;
+import co.elastic.clients.elasticsearch._helpers.bulk.BulkListener;
+import co.elastic.clients.elasticsearch.core.BulkRequest;
+import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import com.cpit.batch.service.business.es.callback.RetryCallBack;
 import com.cpit.batch.service.business.es.callback.SuccessCallBack;
 import lombok.extern.slf4j.Slf4j;
-import org.elasticsearch.action.ActionListener;
-import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.bulk.BulkItemResponse;
-import org.elasticsearch.action.bulk.BulkProcessor;
-import org.elasticsearch.action.bulk.BulkRequest;
-import org.elasticsearch.action.bulk.BulkResponse;
-import org.elasticsearch.client.RequestOptions;
-import org.elasticsearch.client.RestHighLevelClient;
-import org.elasticsearch.common.unit.ByteSizeUnit;
-import org.elasticsearch.common.unit.ByteSizeValue;
-//import org.elasticsearch.common.unit.TimeValue;
-import org.elasticsearch.core.TimeValue;
 
-import java.io.IOException;
-import java.util.Arrays;
 import java.util.List;
-import java.util.function.BiConsumer;
-import java.util.stream.Collectors;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
+/**
+ * ES 批量处理器
+ * @author huangshihao
+ */
 @Slf4j
 public class EsBulkProcessor {
 
-    public static BulkProcessor createBulkProcessor(RestHighLevelClient client,
-                                                    RetryCallBack retryCallBack,
-                                                    SuccessCallBack successCallBack) {
-
-        BiConsumer<BulkRequest, ActionListener<BulkResponse>> bulkConsumer = (request, listener) -> {
-            client.bulkAsync(request, RequestOptions.DEFAULT, listener);
-        };
-
-        BulkProcessor.Listener listener = new BulkProcessor.Listener() {
+    public static <TContext> BulkIngester<TContext> createBulkProcessor(ElasticsearchClient client,
+                                                          RetryCallBack retryCallBack,
+                                                          SuccessCallBack successCallBack) {
+        BulkListener<TContext> listener = new BulkListener<>() {
             @Override
-            public void beforeBulk(long executionId, BulkRequest bulkRequest) {
-
+            public void beforeBulk(long executionId,
+                                   BulkRequest bulkRequest,
+                                   List<TContext> list) {
+                // 开始批量发送的逻辑
             }
 
             @Override
-            public void afterBulk(long executionId, BulkRequest request,
+            public void afterBulk(long executionId,
+                                  BulkRequest request,
+                                  List<TContext> list,
                                   BulkResponse response) {
-                if (response.hasFailures()) {
-                    log.error("Bulk submission failed: ID={} failure , message = {}",
-                            executionId, response.buildFailureMessage());
-                }
-                List<String> failDocIdList = Arrays.stream(response.getItems()).filter(BulkItemResponse::isFailed).
-                        map(BulkItemResponse::getId).collect(Collectors.toList());
+                List<BulkResponseItem> failedItems = response.items().stream().filter(item -> item.error() != null)
+                        .toList();
 
-                if (CollectionUtil.isNotEmpty(failDocIdList)) {
-                    log.info("提交失败，重新发送 doc's size = {}", failDocIdList.size());
+                if (CollectionUtil.isNotEmpty(failedItems)) {
+                   List<String> failDocIdList = failedItems.stream()
+                            .map(BulkResponseItem::id)
+                            .toList();
+                   log.error("提交部分失败，准备重试 size = {}", failDocIdList.size());
                     try {
-                        retryCallBack.onRetry(failDocIdList, "提交失败：" + response.buildFailureMessage());
+                        retryCallBack.onRetry(failDocIdList, "提交部分失败...");
                     } catch (Exception e) {
-                        log.error("调用retryCallBack失败", e);
+                        log.error("调用 retryCallBack 失败", e);
                     }
                 }
 
-                List<String> sucessdocIdList = Arrays.stream(response.getItems()).filter(resp -> !resp.isFailed()).
-                        map(BulkItemResponse::getId).collect(Collectors.toList());
-                log.info("executionId = {} size = {} 提交成功", executionId, sucessdocIdList.size());
-                if (successCallBack != null) {
+                List<String> successDocIdList = response.items().stream()
+                        .filter(item -> item.error() == null)
+                        .map(BulkResponseItem::id)
+                        .toList();
+
+                log.info("executionId = {} size = {}", executionId, successDocIdList.size());
+
+                if (successCallBack != null && !successDocIdList.isEmpty()) {
                     try {
-                        successCallBack.onSuccess(sucessdocIdList);
+                        successCallBack.onSuccess(successDocIdList);
                     } catch (Exception e) {
-                        log.error("调用successCallBack失败", e);
+                        log.error("调用 successCallBack 失败", e);
                     }
                 }
             }
 
             @Override
-            public void afterBulk(long executionId, BulkRequest request, Throwable failure) {
-                log.error("Bulk submission failed due to transport error: ID={}",
-                        executionId, failure);
-                List<String> docIdList = request.requests().stream().
-                        map(DocWriteRequest::id).collect(Collectors.toList());
+            public void afterBulk(long executionId, BulkRequest request, List<TContext> list, Throwable failure) {
+                log.error("Bulk submission failed due to transport error: ID = {}", executionId, failure);
+                List<String> docIdList = request.operations().stream()
+                        .map(op -> {
+                           if (op.isIndex()) {
+                               return op.index().id();
+                           }
+                           if (op.isUpdate()) {
+                               return op.update().id();
+                           }
+                           if (op.isDelete()) {
+                               return op.delete().id();
+                           }
+                           return null;
+                        }).filter(Objects::nonNull)
+                        .toList();
                 log.info("网络连接错误，重新发送 doc's size = {}", docIdList.size());
-                retryCallBack.onRetry(docIdList, "网络连接错误: " + failure.getMessage());
+
+                try {
+                    retryCallBack.onRetry(docIdList, "网络连接错误：" + failure.getMessage());
+                } catch (Exception e) {
+                    log.error("调用 retryCallBack失败", e);
+                }
             }
         };
 
-        return BulkProcessor.builder(bulkConsumer, listener)
-                .setBulkActions(7500) // 每 7500 个操作提交一次
-                .setBulkSize(new ByteSizeValue(15, ByteSizeUnit.MB)) // 每 15MB 提交一次
-                .setFlushInterval(TimeValue.timeValueSeconds(5)) // 每 5 秒强制提交一次
-                .setConcurrentRequests(1) // 每个线程使用自己的 BulkProcessor，设置为 1 保证有序性和线程安全
-                .build();
+        return BulkIngester.of(b ->
+                        b.client(client)
+                        .listener(listener)
+                         // 每 7500 个操作提交一次
+                        .maxOperations(7500)
+                         // 每 10MB 提交一次
+                        .maxSize(10 * 1024 * 1024)
+                         // 16 个并发
+                        .maxConcurrentRequests(16)
+                         // 每5秒强制提交一次
+                        .flushInterval(5, TimeUnit.SECONDS));
     }
 }

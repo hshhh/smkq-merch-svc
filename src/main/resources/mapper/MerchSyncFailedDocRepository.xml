@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.cpit.batch.service.business.es.repository.MerchSyncFailedDocRepository">
+<mapper namespace="com.cpit.batch.service.business.es.mapper.MerchSyncFailedDocRepository">
 
     <!-- 根据商户号查询失败记录 -->
     <select id="selectByMerchNo" resultType="com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc">
@@ -10,11 +10,14 @@
 
     <!-- 批量查询失败记录 -->
     <select id="selectByMerchNos" resultType="com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc">
-        SELECT * FROM smkq_merch_sync_failed_doc
-        WHERE merch_no IN
-        <foreach collection="merchNoList" item="merchNo" open="(" separator="," close=")">
-            #{merchNo}
-        </foreach>
+        SELECT *
+        FROM (VALUES
+                  <foreach collection="merchNoList" item="merchNo" separator=",">
+                        (#{merchNo})
+                  </foreach>
+              ) merch(merch_no)
+        LEFT JOIN
+        smkq_merch_sync_failed_doc fd ON merch.merch_no = fd.merch_no
     </select>
 
     <!-- 根据商户号删除失败记录 -->
@@ -40,6 +43,13 @@
             #{merchNo}
         </foreach>
         AND index_name = #{indexName}
+    </delete>
+    <delete id="deleteFailNoExist">
+        DELETE
+        FROM smkq_merch_sync_failed_doc fd
+        WHERE NOT EXISTS (SELECT 1
+                          FROM merchant_info mi
+                          WHERE mi.merch_no = fd.merch_no)
     </delete>
 
     <!-- 查找需要重试的批次 -->
@@ -69,47 +79,76 @@
     <!-- 根据索引名查找需要重试的商户 -->
     <select id="findRetryMerchantByIndexName" resultType="com.cpit.batch.service.business.es.domain.dto.MerchantFailDTO">
         SELECT
-            msfd.id,
-            msfd.merch_no AS merchNo,
-            msfd.index_name AS indexName
+            msfd.id as fail_id,
+            msfd.merch_no,
+            msfd.index_name,
+            msfd.attempts,
+            msfd.last_updated,
+            msfd.next_retry_time,
+            mi.id as merch_id,
+            mi.merch_nm,
+            mi.mcc_lev1_category_nm,
+            mi.mcc_lev2_category_nm,
+            mi.tag_ids,
+            mi.tag_names,
+            mi.star_lev_nm,
+            mi.inst_nm,
+            mi.inst_no,
+            mi.inst_code,
+            mi.district_name,
+            mi.city_name,
+            mi.province_name,
+            mi.mcc_lev1_category_cd,
+            mi.mcc_lev2_category_cd,
+            mi.ancestor_chain,
+            mi.tag_version
         FROM smkq_merch_sync_failed_doc msfd
-        WHERE msfd.id > #{lastId}
+        JOIN merchant_info mi ON msfd.merch_no = mi.merch_no
+        WHERE msfd.id &lt; #{lastId}
           AND msfd.retry_status = 0
           AND msfd.next_retry_time &lt;= CURRENT_TIMESTAMP
           AND msfd.index_name = #{indexName}
-        ORDER BY msfd.id ASC
+        ORDER BY msfd.id DESC
         LIMIT #{batchSize}
     </select>
 
+    <select id="selectByMerchNosAndIndexName"
+            resultType="com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc">
+        SELECT *
+        FROM (VALUES
+            <foreach collection="merchNoList" item="merchNo" separator=",">
+                (#{merchNo})
+            </foreach>
+        ) merch(merch_no)
+        LEFT JOIN
+        smkq_merch_sync_failed_doc fd ON merch.merch_no = fd.merch_no
+                                        AND fd.index_name = #{indexName}
+    </select>
+
     <!-- 批量保存，有冲突的就更新 -->
-    <insert id="saveBatch" parameterType="java.util.List">
+    <insert id="saveBatch" >
         INSERT INTO smkq_merch_sync_failed_doc (
             merch_no, 
             index_name, 
-            retry_status, 
-            retry_count, 
+            retry_status,
+            attempts,
             error_message, 
-            next_retry_time, 
-            create_time, 
-            update_time
+            next_retry_time
         ) VALUES
         <foreach collection="records" item="record" separator=",">
             (
                 #{record.merchNo}, 
                 #{record.indexName}, 
                 #{record.retryStatus}, 
-                #{record.retryCount}, 
+                #{record.attempts},
                 #{record.errorMessage}, 
-                #{record.nextRetryTime}, 
-                CURRENT_TIMESTAMP, 
-                CURRENT_TIMESTAMP
+                #{record.nextRetryTime}
             )
         </foreach>
         ON CONFLICT (merch_no, index_name) DO UPDATE SET
             retry_status = EXCLUDED.retry_status,
-            retry_count = EXCLUDED.retry_count,
+            attempts = EXCLUDED.attempts,
             error_message = EXCLUDED.error_message,
-            next_retry_time = EXCLUDED.next_retry_time,
-            update_time = CURRENT_TIMESTAMP
+            next_retry_time = EXCLUDED.next_retry_time
     </insert>
 </mapper>

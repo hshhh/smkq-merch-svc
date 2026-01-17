@@ -10,7 +10,8 @@ import lombok.EqualsAndHashCode;
 import java.time.LocalDateTime;
 
 /**
- * 任务分区断点表
+ * 任务分区检查点表
+ * @author huangshihao
  */
 @Data
 @EqualsAndHashCode

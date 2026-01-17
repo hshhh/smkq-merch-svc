@@ -1,7 +1,8 @@
-package com.cpit.batch.service.business.es.repository;
+package com.cpit.batch.service.business.es.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.cpit.batch.service.business.es.entity.MerchSyncTask;
+import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Repository;
 
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Repository;
 * @author lp.kang
 * @date 2025/12/28
 */
-@Repository
+@Mapper
 public interface MerchSyncTaskRepository extends BaseMapper<MerchSyncTask> {
 
     /**

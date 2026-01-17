@@ -7,9 +7,10 @@ import lombok.extern.slf4j.Slf4j;
 public class EsErrorAnalyzer {
 
     /**
-     * 分析ES批量处理失败的原因
+     * 分析 ES 批量处理失败的原因
+     *
      * @param t 失败原因
-     * @return 失败状态枚举
+     * @return 失败状态枚举值
      */
     public static EsFailureStatus analyze(Throwable t) {
         String msg = t.getMessage() == null ? "" : t.getMessage().toLowerCase();

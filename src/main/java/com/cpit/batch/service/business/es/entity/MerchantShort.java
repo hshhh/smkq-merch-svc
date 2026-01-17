@@ -1,12 +1,10 @@
 package com.cpit.batch.service.business.es.entity;
 
-import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.util.StrUtil;
+
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
-import org.springframework.data.annotation.Id;
-import org.springframework.data.elasticsearch.annotations.Field;
-import org.springframework.data.elasticsearch.annotations.FieldType;
+
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 @Data
-//@TableName("merchant_info")
+@TableName("merchant_info")
 public class MerchantShort {
 
     private Long id;
@@ -25,10 +23,10 @@ public class MerchantShort {
     // 商户名，中文分词，模糊查询，筛选
     private String merchNm;
 
-    // mcc一类目名
+    // MCC 一类目名
     private String mccLev1CategoryNm;
 
-    // mcc二类目名
+    // MCC 二类目名
     private String mccLev2CategoryNm;
 
     // 标签id数组，与、或、非筛选
@@ -58,14 +56,13 @@ public class MerchantShort {
     // 省分公司简称
     private String provinceName;
 
-    // MCC一级级类目代码
+    // MCC 一级级类目代码
     private String mccLev1CategoryCd;
 
-    // MCC二级类目代码，筛选
+    // MCC 二级类目代码，筛选条件
     private String mccLev2CategoryCd;
 
-    // 机构祖先链数组 - 邮务机构号数组，聚合
-
+    // 机构祖先链数组 - 邮务机构号数组，聚合展示
     private List<String> ancestorChain;
 
     private Integer tagVersion;

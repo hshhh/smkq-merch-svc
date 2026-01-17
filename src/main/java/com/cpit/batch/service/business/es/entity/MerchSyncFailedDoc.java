@@ -11,7 +11,8 @@ import lombok.EqualsAndHashCode;
 import java.time.LocalDateTime;
 
 /**
- * 商户同步ES失败记录表
+ * 商户同步 ES 重试表
+ * @author huangshihao
  */
 @Data
 @EqualsAndHashCode
@@ -23,6 +24,7 @@ public class MerchSyncFailedDoc {
 
     @TableField("merch_no")
     private String merchNo;
+
     /**
      * 需要写入的索引
      */

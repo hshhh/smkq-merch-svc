@@ -5,16 +5,11 @@ package com.cpit.batch.service.business.es.service;
 public interface MerchantInfoService {
 
 
-    void syncPartition();
 
-    void syncPartitionByIndex(int index);
 
-    void syncPartitionByIndexAndPage(int index, String indexName);
-
-    void syncAllMerchInfoByParallel(String indexName);
 
     /**
-     * 加工商户简表并同步至ES
+     * 加工商户简表并同步至 ES
      */
     void handleMerchantInfo();
 

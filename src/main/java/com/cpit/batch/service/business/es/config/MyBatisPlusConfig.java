@@ -21,7 +21,7 @@ import javax.sql.DataSource;
  */
 @Configuration
 @EnableTransactionManagement
-@MapperScan("com.cpit.batch.service.business.es.repository")
+@MapperScan("com.cpit.batch.service.business.es.mapper")
 public class MyBatisPlusConfig {
 
     @Autowired

@@ -1,8 +1,13 @@
 package com.cpit.batch.service.business.es.domain.enumeration;
 
+import lombok.Getter;
+
 /**
  * 重试状态枚举
+ *
+ * @author huangshihao
  */
+@Getter
 public enum SyncRetryStatusEnum {
 
     PENDING(0, "待重试"),
@@ -19,11 +24,4 @@ public enum SyncRetryStatusEnum {
         this.desc = desc;
     }
 
-    public int getCode() {
-        return code;
-    }
-
-    public String getDesc() {
-        return desc;
-    }
 }

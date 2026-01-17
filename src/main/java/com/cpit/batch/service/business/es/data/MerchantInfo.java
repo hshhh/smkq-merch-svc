@@ -10,7 +10,8 @@ import org.springframework.data.elasticsearch.annotations.*;
 import java.util.List;
 
 /**
- * 商户信息
+ * 商户信息 Elasticsearch 实体
+ * @author huangshihao
  */
 @Document(indexName = "merchant_info", createIndex = false)
 @Setting(shards = 8, replicas = 1)
@@ -20,8 +21,6 @@ public class MerchantInfo {
     // 实体对应的别名
     public static final String ALIAS_INDEX_NAME = "merchant_info";
 
-//    @JsonIgnore
-//    private Long id;
     @Field(name="id", type = FieldType.Long)
     private Long id;
 
@@ -39,11 +38,11 @@ public class MerchantInfo {
     )
     private String merchNm;
 
-    // mcc一类目名
+    // MCC 一类目名
     @Field(name="mcc_lev1_category_nm", type = FieldType.Keyword, index = false)
     private String mccLev1CategoryNm;
 
-    // mcc二类目名
+    // MCC 二类目名
     @Field(name="mcc_lev2_category_nm", type = FieldType.Keyword, index = false)
     private String mccLev2CategoryNm;
 
@@ -83,11 +82,11 @@ public class MerchantInfo {
     @Field(name = "province_name", type = FieldType.Text, index = false)
     private String provinceName;
 
-    // MCC一级级类目代码
+    // MCC 一级类目代码
     @Field(name = "mcc_lev1_category_cd", type = FieldType.Keyword)
     private String mccLev1CategoryCd;
 
-    // MCC二级类目代码，筛选
+    // MCC 二级类目代码，筛选
     @Field(name = "mcc_lev2_category_cd", type = FieldType.Keyword)
     private String mccLev2CategoryCd;
 
@@ -95,6 +94,7 @@ public class MerchantInfo {
     @Field(name = "ancestor_chain", type = FieldType.Keyword)
     private List<String> ancestorChain;
 
+    // 版本号
     @Field(name = "tag_version", type = FieldType.Integer, index = false)
     private Integer tagVersion;
 }

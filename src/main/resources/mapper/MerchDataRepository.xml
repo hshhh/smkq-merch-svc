@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.cpit.batch.service.business.es.repository.MerchDataRepository">
+<mapper namespace="com.cpit.batch.service.business.es.mapper.MerchDataRepository">
 
     <!-- 根据分区分页查询商户信息 -->
     <select id="selectByPartitionAndPage" resultType="com.cpit.batch.service.business.es.entity.MerchantShort">

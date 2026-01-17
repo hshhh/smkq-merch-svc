@@ -1,14 +1,14 @@
 package com.cpit.batch.service.business.es.util;
 
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.HealthStatus;
+import co.elastic.clients.elasticsearch.cluster.HealthResponse;
 import lombok.extern.slf4j.Slf4j;
-import org.elasticsearch.action.admin.indices.forcemerge.ForceMergeRequest;
-import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
 import org.elasticsearch.client.RequestOptions;
-import org.elasticsearch.client.core.CountRequest;
-import org.elasticsearch.common.settings.Settings;
-import org.elasticsearch.index.query.QueryBuilders;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.elasticsearch.core.ElasticsearchRestTemplate;
+import org.springframework.data.elasticsearch.client.elc.ElasticsearchTemplate;
+import org.springframework.data.elasticsearch.client.elc.NativeQuery;
+import org.springframework.data.elasticsearch.core.IndexInformation;
 import org.springframework.data.elasticsearch.core.IndexOperations;
 import org.springframework.data.elasticsearch.core.document.Document;
 import org.springframework.data.elasticsearch.core.index.AliasAction;
@@ -16,27 +16,30 @@ import org.springframework.data.elasticsearch.core.index.AliasActionParameters;
 import org.springframework.data.elasticsearch.core.index.AliasActions;
 import org.springframework.data.elasticsearch.core.index.AliasData;
 import org.springframework.data.elasticsearch.core.mapping.IndexCoordinates;
-import org.springframework.data.elasticsearch.core.query.NativeSearchQuery;
-import org.springframework.data.elasticsearch.core.query.NativeSearchQueryBuilder;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * @author huangshihao
+ */
 @Component
 @Slf4j
 public class IndexUtil {
 
+   
     @Autowired
-    private ElasticsearchRestTemplate elasticsearchRestTemplate;
-
+    private ElasticsearchTemplate elasticsearchTemplate;
 
     public <T> boolean createIndexWithCustomName(Class<T> clazz, String customIndexName,
                                                  int shards, int replicas) {
 
         IndexCoordinates indexCoordinates = IndexCoordinates.of(customIndexName);
-        IndexOperations indexOps = elasticsearchRestTemplate.indexOps(indexCoordinates);
+        IndexOperations indexOps = elasticsearchTemplate.indexOps(indexCoordinates);
 
         if (indexOps.exists()) {
             return false;
@@ -75,7 +78,7 @@ public class IndexUtil {
 
         AliasActions aliasActions = new AliasActions(addAction);
 
-        return elasticsearchRestTemplate.indexOps(IndexCoordinates.of(indexName)).alias(aliasActions);
+        return elasticsearchTemplate.indexOps(IndexCoordinates.of(indexName)).alias(aliasActions);
     }
 
 
@@ -86,19 +89,23 @@ public class IndexUtil {
      * @return
      */
     public boolean forceSingleAlias(String aliasName, String newIndexName) {
-        IndexOperations indexOps = elasticsearchRestTemplate.indexOps(IndexCoordinates.of(newIndexName));
+        IndexOperations indexOps = elasticsearchTemplate.indexOps(IndexCoordinates.of(newIndexName));
 
         // Check if there's an index with the same name as the alias
         // We need to be careful not to delete if it's already an alias
-        try {
-            IndexOperations aliasIndexOps = elasticsearchRestTemplate.indexOps(IndexCoordinates.of(aliasName));
-            // Try to get index settings - this will fail if it's an alias, not an index
-            aliasIndexOps.getSettings();
-            // If we get here, it's an actual index, not just an alias
-            log.info("Index with alias name [{}] exists, deleting it before adding alias", aliasName);
-            aliasIndexOps.delete();
-        } catch (Exception e) {
-            log.info("[{}] is not an index (it's likely already an alias), skipping deletion", aliasName);
+
+        IndexOperations aliasOps = elasticsearchTemplate.indexOps(IndexCoordinates.of(aliasName));
+
+        if (aliasOps.exists()) {
+          List<IndexInformation> informationList = aliasOps.getInformation();
+          boolean isConcreteIndex = informationList.stream()
+                  .anyMatch(info -> info.getName().equals(aliasName));
+            if (isConcreteIndex) {
+                log.warn("[{}] 是实体索引，需删除", aliasName);
+                aliasOps.delete();
+            } else {
+                log.info("[{}] 是别名，安全", aliasName);
+            }
         }
 
         AliasActions aliasActions = new AliasActions();
@@ -154,7 +161,7 @@ public class IndexUtil {
         AliasActions aliasActions = new AliasActions(removeAction, addAction);
 
         // 执行原子切换，注意：indexOps 方法的参数只是为了获取 IndexOperations 对象
-        return elasticsearchRestTemplate.indexOps(IndexCoordinates.of(oldIndex)).alias(aliasActions);
+        return elasticsearchTemplate.indexOps(IndexCoordinates.of(oldIndex)).alias(aliasActions);
     }
 
     /**
@@ -179,12 +186,12 @@ public class IndexUtil {
         AliasActions aliasActions = new AliasActions(removeAction);
 
         // 执行操作
-        return this.elasticsearchRestTemplate.indexOps(IndexCoordinates.of(indexName)).alias(aliasActions);
+        return this.elasticsearchTemplate.indexOps(IndexCoordinates.of(indexName)).alias(aliasActions);
     }
 
 
     public Set<String> getIndicesByAlias(String aliasName) {
-        IndexOperations indexOps = elasticsearchRestTemplate.indexOps(IndexCoordinates.of(aliasName));
+        IndexOperations indexOps = elasticsearchTemplate.indexOps(IndexCoordinates.of(aliasName));
 
         Map<String, Set<AliasData>> aliases = indexOps.getAliases(aliasName);
 
@@ -200,10 +207,10 @@ public class IndexUtil {
      * @return
      */
     public long getAllCount(String indexName) {
-        NativeSearchQuery countQuery =
-                new NativeSearchQueryBuilder()
-                        .withQuery(QueryBuilders.matchAllQuery()).build();
-        return this.elasticsearchRestTemplate
+        NativeQuery countQuery = NativeQuery.builder()
+                .withQuery(q -> q.matchAll(m -> m))
+                .build();
+        return this.elasticsearchTemplate
                 .count(countQuery, IndexCoordinates.of(indexName));
     }
 
@@ -231,33 +238,57 @@ public class IndexUtil {
         // forceMerge(indexName);
     }
 
-
-
-    private void forceMerge(String indexName) {
-        this.elasticsearchRestTemplate.execute(client -> {
-
-            ForceMergeRequest request = new ForceMergeRequest(indexName);
-            request.maxNumSegments(1);
-            request.flush(true);
-            // 执行同步请求
-            return client.indices().forcemerge(request, RequestOptions.DEFAULT);
+    /**
+     * 等待索引就绪（Green 或 Yellow 状态）
+     * @param indexName
+     * @return
+     */
+    public boolean checkIndexHealth(String indexName) {
+        return elasticsearchTemplate.execute(client -> {
+            try {
+                HealthResponse healthResponse = client.cluster().health(h -> h
+                        .index(indexName)
+                        .timeout(t -> t.time("300s"))
+                        .waitForStatus(HealthStatus.Yellow)
+                );
+                log.info("索引 [{}] 健康检查状态: {}", indexName, healthResponse.status());
+                return !healthResponse.timedOut();
+            } catch (Exception e) {
+               log.error("检查索引健康度异常", e);
+               return false;
+            }
         });
     }
 
 
+    /**
+     * 刷新索引
+     * @param indexName
+     */
+    public void refreshIndex(String indexName) {
+        elasticsearchTemplate.indexOps(IndexCoordinates.of(indexName)).refresh();
+    }
+
+    private void forceMerge(String indexName) {
+       this.elasticsearchTemplate.execute(client ->
+               client.indices().forcemerge(f -> f
+               .index(indexName)
+               .maxNumSegments(1L)
+               .flush(true)
+       ));
+    }
+
+
     private void updateSettings(String indexName, String interval, int replicas) {
-
-        this.elasticsearchRestTemplate.execute(client -> {
-            UpdateSettingsRequest request = new UpdateSettingsRequest(indexName);
-
-            Settings settings = Settings.builder()
-                    .put("index.refresh_interval", interval)
-                    .put("index.number_of_replicas", replicas)
-                    .build();
-
-            request.settings(settings);
-            return client.indices().putSettings(request, RequestOptions.DEFAULT);
-        });
+        elasticsearchTemplate.execute(client ->
+                // 使用 Lambda 链式调用
+                client.indices().putSettings(p -> p
+                .index(indexName)
+                .settings(s -> s
+                        .refreshInterval(i -> i.time(interval))
+                        .numberOfReplicas(String.valueOf(replicas))
+                )
+        ));
     }
 
 }

@@ -2,53 +2,44 @@ package com.cpit.batch.service.business.es.service;
 
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.json.JSONUtil;
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._helpers.bulk.BulkIngester;
+import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import com.cpit.batch.service.business.es.data.MerchantInfo;
+import com.cpit.batch.service.business.es.domain.dto.BulkContext;
 import com.cpit.batch.service.business.es.domain.dto.MerchantFailDTO;
 import com.cpit.batch.service.business.es.domain.enumeration.SyncRetryStatusEnum;
 import com.cpit.batch.service.business.es.entity.MerchSyncFailedDoc;
 import com.cpit.batch.service.business.es.entity.MerchantShort;
 import com.cpit.batch.service.business.es.processor.EsBulkProcessor;
-import com.cpit.batch.service.business.es.repository.MerchSyncFailedDocRepository;
-import com.cpit.batch.service.business.es.repository.MerchDataRepository;
+import com.cpit.batch.service.business.es.mapper.MerchSyncFailedDocRepository;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.elasticsearch.action.bulk.BulkProcessor;
-import org.elasticsearch.action.index.IndexRequest;
-import org.elasticsearch.client.RestHighLevelClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.elasticsearch.core.ElasticsearchRestTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.PostConstruct;
-import javax.annotation.PreDestroy;
 import java.time.LocalDateTime;
-import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Collectors;
 
-@SuppressWarnings("deprecation")
 @Service
 @Slf4j
 public class RetryService {
 
     @Autowired
-    private RestHighLevelClient restHighLevelClient;
-
-    @Autowired
-    private ElasticsearchRestTemplate elasticsearchRestTemplate;
-
-    @Autowired
-    private MerchDataRepository merchDataRepository;
+    private ElasticsearchClient elasticsearchClient;
 
     @Autowired
     private MerchSyncFailedDocRepository merchSyncFailedDocRepository;
 
     // 内部实例
-    private BulkProcessor retryBulkProcessor;
+    private BulkIngester<BulkContext> retryBulkProcessor;
 
     // 最大重试次数
     @Value("${es.merchant.retry.max-attempts:5}")
@@ -70,25 +61,36 @@ public class RetryService {
 
     @PostConstruct
     public void init() {
-        this.retryBulkProcessor = EsBulkProcessor.createBulkProcessor(restHighLevelClient, this::enqueueList, this::deleteBatchFailDefaultIndexName);
-        log.info("RetryService initialized with maxAttempts={}, initialDelay={}s, backoffMultiplier={}, maxDelay={}s", maxAttempts, initDelaySeconds, backoffMultiplier, maxDelaySeconds);
+        this.retryBulkProcessor = EsBulkProcessor.createBulkProcessor(elasticsearchClient,
+                this::enqueueList, this::deleteBatchFailDefaultIndexName);
+        log.info("[RetryService] initialized with maxAttempts = {}, initialDelay = {}s, backoffMultiplier={}, maxDelay={}s",
+                maxAttempts, initDelaySeconds, backoffMultiplier, maxDelaySeconds);
     }
 
     @Transactional
     public void enqueueList(List<String> docIdList, String err) {
-        enqueueList(docIdList, err, MerchantInfo.ALIAS_INDEX_NAME);
+        enqueueRetryList(docIdList, err, MerchantInfo.ALIAS_INDEX_NAME);
     }
 
 
+    /**
+     * 入队重试列表
+     * @param merchNoList 商户号列表
+     * @param err 错误信息
+     * @param targetIndexName 目标索引名称
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void enqueueRetryList(List<String> merchNoList, String err, String targetIndexName) {
+        // 校验商户号列表是否为空
         if (CollectionUtil.isEmpty(merchNoList)) {
-            log.info("No merchants to enqueue in batch");
+            log.info("No merchants to enqueue in batch, so skip.");
             return;
         }
 
+        // 处理成功数和略过数统计
         int processedCount = 0;
         int skippedCount = 0;
+        // 当前时间
         LocalDateTime now = LocalDateTime.now();
 
         int batchSize = 3000;
@@ -96,22 +98,35 @@ public class RetryService {
 
         // 分批次处理
         for (int i = 0; i < totalBatch; i++) {
+            // 计算当前批次的索引范围
             int fromIndex = i * batchSize;
             int toIndex = Math.min((i + 1) * batchSize, merchNoList.size());
+
+            // 截取当前批次的商户号列表
             List<String> pendMerchNoList = merchNoList.subList(fromIndex, toIndex);
             List<MerchSyncFailedDoc> toSaveFailList = new ArrayList<>();
-            // 返回的merch_no不为空
-            List<MerchSyncFailedDoc> records = this.merchSyncFailedDocRepository.selectByMerchNos(pendMerchNoList);
-            //System.out.println(JSONUtil.toJsonStr(records));
+
+            // 返回的merch_no列表不为空
+            List<MerchSyncFailedDoc> records = this.merchSyncFailedDocRepository.selectByMerchNosAndIndexName(pendMerchNoList, targetIndexName);
+
+            // 遍历记录，更新重试次数和下一次重试时间
             for (MerchSyncFailedDoc record : records) {
+                // 跳过空记录
                 if (record == null || StrUtil.isBlank(record.getMerchNo())) {
                     continue;
                 }
+                // 重试次数计算，新增记录时为1，否则累加
                 int attempts = record.getId() != null ? record.getAttempts() + 1 : 1;
 
                 if (attempts > maxAttempts) {
-                    log.debug("Max attempts ({}) exceeded for merchNo {}." + " Document will be permanently recorded in database.", maxAttempts, record.getMerchNo());
+
+                    log.debug("Max attempts ({}) exceeded for merchNo {}. Document will be permanently recorded in database!",
+                            maxAttempts, record.getMerchNo());
+
+                    // 略过数统计
                     skippedCount++;
+
+                    // 超过最大重试次数，标记为死信
                     if (record.getId() != null) {
                         record.setRetryStatus(SyncRetryStatusEnum.DEAD.getCode());
                         toSaveFailList.add(record);
@@ -119,16 +134,18 @@ public class RetryService {
                     continue;
                 }
 
+                // 已处理数统计
                 processedCount++;
 
-                // 指数退避
+                // 指数退避，计算下次重试时间
                 long delaySeconds = Math.min(initDelaySeconds * (long) Math.pow(backoffMultiplier, attempts - 1), maxDelaySeconds);
                 LocalDateTime nextRetryTime = now.plusSeconds(delaySeconds);
 
                 // 重试状态默认为 待重试
                 int retryStatus = SyncRetryStatusEnum.PENDING.getCode();
+                // 新增记录时，设置重试次数和错误信息
                 if (record.getId() == null) {
-                    //record.setMerchNo(merchNo); // 默认有商户号
+                    // 默认有商户号，无需设置
                     record.setAttempts(attempts);
                     record.setErrorMessage(err);
                     record.setLastUpdated(LocalDateTime.now());
@@ -136,237 +153,40 @@ public class RetryService {
                     // 只在新增的时候指定
                     record.setIndexName(targetIndexName);
                 } else {
+                    // 更新重试次数和下一次重试时间
                     record.setAttempts(attempts);
                     record.setLastUpdated(LocalDateTime.now());
                     record.setNextRetryTime(nextRetryTime);
                 }
+                // 设置重试状态
                 record.setRetryStatus(retryStatus);
+                // 新增或更新记录
                 toSaveFailList.add(record);
             }
+            // 批量保存或更新记录
             if (CollectionUtil.isNotEmpty(toSaveFailList)) {
                 this.merchSyncFailedDocRepository.saveBatch(toSaveFailList);
             }
         }
+
+        // 打印重试记录信息
         log.info("Merchant's size {} recorded for retry, {} merchNos have max attempts skipped", processedCount, skippedCount);
     }
 
 
-    @Transactional
-    public void enqueueList(List<String> docIdList, String err, String targetIndexName) {
-        if (CollectionUtil.isEmpty(docIdList)) {
-            log.info("No merchants to enqueue in batch");
-            return;
-        }
 
-        LocalDateTime now = LocalDateTime.now();
-        List<MerchSyncFailedDoc> recordsToSave = new ArrayList<>();
-        int processedCount = 0;
-        int skippedCount = 0;
-
-
-        for (String docId : docIdList) {
-            MerchSyncFailedDoc record = merchSyncFailedDocRepository.selectByMerchNo(docId);
-            int attempts = record != null ? record.getAttempts() + 1 : 1;
-
-            if (attempts > maxAttempts) {
-                log.debug("Max attempts ({}) exceeded for merchNo {}." + " Document will be permanently recorded in database.", maxAttempts, docId);
-                skippedCount++;
-                continue;
-            }
-            // 指数退避
-            long delaySeconds = Math.min(initDelaySeconds * (long) Math.pow(backoffMultiplier, attempts - 1), maxDelaySeconds);
-
-            LocalDateTime nextRetryTime = now.plusSeconds(delaySeconds);
-
-            if (record == null) {
-                record = new MerchSyncFailedDoc();
-                record.setMerchNo(docId);
-                record.setAttempts(attempts);
-                record.setErrorMessage(err);
-                record.setLastUpdated(LocalDateTime.now());
-                record.setNextRetryTime(nextRetryTime);
-                // 只在新增的时候指定
-                record.setIndexName(targetIndexName);
-            } else {
-                record.setAttempts(attempts);
-                record.setLastUpdated(LocalDateTime.now());
-                record.setNextRetryTime(nextRetryTime);
-            }
-            recordsToSave.add(record);
-        }
-
-        if (CollectionUtil.isEmpty(recordsToSave)) {
-            log.info("No Merchant to recorded for retry");
-            return;
-        }
-
-        int batchSize = 5000;
-        int totalBatch = (int) Math.ceil((double) recordsToSave.size() / batchSize);
-
-        for (int i = 0; i < totalBatch; i++) {
-            int fromIndex = i * batchSize;
-            int toIndex = Math.min((i + 1) * batchSize, recordsToSave.size());
-            List<MerchSyncFailedDoc> saveBatch = recordsToSave.subList(fromIndex, toIndex);
-            if (CollectionUtil.isNotEmpty(saveBatch)) {
-                this.merchSyncFailedDocRepository.saveBatch(saveBatch);
-            }
-        }
-
-        log.info("Merchant's size {} recorded for retry", recordsToSave.size());
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public void enqueue(String id, String msg) {
-        try {
-            MerchantShort merchant = this.merchDataRepository.selectMerchShort(id);
-            if (merchant == null) {
-                log.info("没有查询到商户信息忽略，merchNo = {}", id);
-                return;
-            }
-            MerchSyncFailedDoc record = merchSyncFailedDocRepository.selectByMerchNo(id);
-            int attempts = record != null ? record.getAttempts() + 1 : 1;
-
-            if (attempts > maxAttempts) {
-                log.info("Max attempts ({}) exceeded for merchNo {}." + " Document will be permanently recorded in database.", maxAttempts, merchant);
-                return;
-            }
-
-            long delaySeconds = Math.min(initDelaySeconds * (long) Math.pow(backoffMultiplier, attempts - 1), maxDelaySeconds);
-
-            LocalDateTime nextRetryTime = LocalDateTime.now().plusSeconds(delaySeconds);
-
-            if (record == null) {
-                record = new MerchSyncFailedDoc();
-                record.setMerchNo(id);
-                record.setAttempts(attempts);
-                record.setErrorMessage(msg);
-                record.setLastUpdated(LocalDateTime.now());
-                record.setNextRetryTime(nextRetryTime);
-                this.merchSyncFailedDocRepository.insert(record);
-            } else {
-                record.setAttempts(attempts);
-                record.setLastUpdated(LocalDateTime.now());
-                record.setNextRetryTime(nextRetryTime);
-                this.merchSyncFailedDocRepository.updateById(record);
-            }
-
-        } catch (Exception e) {
-            // 应该发送邮E连
-            log.error("Failed to process document JSON for retry", e);
-        }
-    }
-
-
-    public void retryFailed() {
-        // TODO 执行删除不存在对应商户的记录
-        try {
-            LocalDateTime now = LocalDateTime.now();
-
-            Long lastId = Long.MAX_VALUE;
-            int totalProcessed = 0;
-            int batchCount = 0;
-
-            while (true) {
-                List<MerchSyncFailedDoc> batchRecords = this.merchSyncFailedDocRepository.findNeedRetryBatch(lastId, queryBatchSize);
-                if (CollectionUtil.isEmpty(batchRecords)) {
-                    break;
-                }
-
-                batchCount++;
-                log.debug("Processing retry batch {}. Records in batch: {}", batchCount, batchRecords.size());
-
-                lastId = batchRecords.get(batchRecords.size() - 1).getId();
-
-                List<MerchSyncFailedDoc> needRetryRecords = new ArrayList<>();
-                for (MerchSyncFailedDoc record : batchRecords) {
-                    LocalDateTime nextRetryTime = record.getNextRetryTime();
-                    log.debug("nextRetryTime = {}", nextRetryTime);
-                    // 下次重试时间早于或等于现在
-                    if (nextRetryTime != null && !nextRetryTime.isAfter(now)) {
-                        needRetryRecords.add(record);
-                    }
-                }
-
-                List<String> needTryMerchNos = needRetryRecords.stream().map(MerchSyncFailedDoc::getMerchNo).distinct().collect(Collectors.toList());
-                Map<String, String> needTryMap = needRetryRecords.stream().collect(Collectors.toMap(MerchSyncFailedDoc::getMerchNo, MerchSyncFailedDoc::getIndexName, (oldVal, newVal) -> newVal));
-
-                totalProcessed += addToBulkProcessorByMerchNos(needTryMerchNos);
-            }
-            log.info("Processed retry batches {}, total: {}", batchCount, totalProcessed);
-        } catch (Exception e) {
-            log.error("失败商户重试没有成功", e);
-        } finally {
-            try {
-                retryBulkProcessor.flush();
-            } catch (Exception e) {
-                log.error("Failed to flush bulk processor after retry processing", e);
-            }
-        }
-    }
-
-    public void retryFailedMerchant() {
-        try {
-            LocalDateTime now = LocalDateTime.now();
-
-            Long lastId = Long.MAX_VALUE;
-            int totalProcessed = 0;
-            int batchCount = 0;
-
-            while (isRunning) {
-                List<MerchantFailDTO> batchRecords = this.merchSyncFailedDocRepository.findNeedRetryMerchant(lastId, queryBatchSize);
-                if (CollectionUtil.isEmpty(batchRecords)) {
-                    break;
-                }
-
-                batchCount++;
-                log.debug("Processing retry batch {}. Records in batch: {}", batchCount, batchRecords.size());
-
-                lastId = batchRecords.get(batchRecords.size() - 1).getFailId();
-
-                List<MerchantFailDTO> needRetryRecords = new ArrayList<>();
-                for (MerchantFailDTO record : batchRecords) {
-                    LocalDateTime nextRetryTime = record.getNextRetryTime();
-                    log.debug("nextRetryTime = {}", nextRetryTime);
-                    // 下次重试时间早于或等于现在
-                    if (nextRetryTime != null && !nextRetryTime.isAfter(now)) {
-                        needRetryRecords.add(record);
-                    }
-                }
-                for (MerchantFailDTO failMerchant : needRetryRecords) {
-                    String targetIndexName = failMerchant.getIndexName();
-                    if (StrUtil.isBlank(targetIndexName)) {
-                        targetIndexName = MerchantInfo.ALIAS_INDEX_NAME;
-                    }
-                    IndexRequest request = new IndexRequest(targetIndexName).id(failMerchant.getMerchNo()).source(failMerchant.buildMapWithoutId());
-                    this.retryBulkProcessor.add(request);
-                }
-                totalProcessed += needRetryRecords.size();
-            }
-            log.info("Processed retry batches {}, total: {}", batchCount, totalProcessed);
-        } catch (Exception e) {
-            log.error("失败商户重试没有成功", e);
-        } finally {
-            try {
-                retryBulkProcessor.flush();
-            } catch (Exception e) {
-                log.error("Failed to flush bulk processor after retry processing", e);
-            }
-        }
-    }
 
     @Scheduled(fixedRateString = "${retry.check-interval:30000}")
     public void retryFailedMerch() {
         if (isRunning) {
             log.info("[RetryService] Retry fail merch whose index name is merchant_info started...");
-            retryFailedMerchant(retryBulkProcessor, MerchantInfo.ALIAS_INDEX_NAME);
+            retryFailedMerchant(null, MerchantInfo.ALIAS_INDEX_NAME);
             log.info("[RetryService] Retry fail merch whose index name is merchant_info end...");
         }
     }
 
-    @Transactional(readOnly = true)
-    public void retryFailedMerchant(BulkProcessor processor,
-                                    String indexName) {
-        // 优先使用传入的processor
+    public void retryFailedMerchant(BulkIngester<BulkContext> processor, String indexName) {
+        // 优先使用传入的 processor
         if (processor == null) {
             processor = this.retryBulkProcessor;
         }
@@ -376,15 +196,17 @@ public class RetryService {
             Long lastId = Long.MAX_VALUE;
             int totalProcessed = 0;
             int batchCount = 0;
-            while(true) {
-                List<MerchantFailDTO> batchRecords = this.merchSyncFailedDocRepository.findRetryMerchantByIndexName(lastId,
-                        queryBatchSize,
-                        indexName);
+            while (true) {
+
+                List<MerchantFailDTO> batchRecords = this.merchSyncFailedDocRepository
+                        .findRetryMerchantByIndexName(lastId, queryBatchSize, indexName);
+
                 if (CollectionUtil.isEmpty(batchRecords)) {
                     break;
                 }
 
                 batchCount++;
+
                 log.debug("Processing retry batch {}. Records in batch: {}", batchCount, batchRecords.size());
 
                 lastId = batchRecords.get(batchRecords.size() - 1).getFailId();
@@ -398,17 +220,30 @@ public class RetryService {
                         needRetryRecords.add(record);
                     }
                 }
+
                 for (MerchantFailDTO failMerchant : needRetryRecords) {
                     String targetIndexName = failMerchant.getIndexName();
+
                     if (StrUtil.isBlank(targetIndexName)) {
                         targetIndexName = MerchantInfo.ALIAS_INDEX_NAME;
                     }
-                    IndexRequest request = new IndexRequest(targetIndexName).id(failMerchant.getMerchNo()).source(failMerchant.buildMapWithoutId());
-                    processor.add(request);
+
+                    String finalTargetIndexName = targetIndexName;
+                    BulkOperation bulkOperation =  BulkOperation.of(op -> op
+                            .index(idx -> idx
+                                    .index(finalTargetIndexName)
+                                    .id(failMerchant.getMerchNo())
+                                    .document(failMerchant.buildMapWithoutId())
+                            )
+                    );
+                    processor.add(bulkOperation);
                 }
+
                 totalProcessed += needRetryRecords.size();
             }
+
             log.info("Processed retry batches {}, total: {}", batchCount, totalProcessed);
+
         } catch (Exception e) {
             log.error("失败商户重试没有成功...", e);
         } finally {
@@ -420,33 +255,6 @@ public class RetryService {
         }
     }
 
-    /**
-     * 跟据商户号集合添加到bulkProcessor
-     *
-     * @param merchNos
-     * @return
-     */
-    public int addToBulkProcessorByMerchNos(List<String> merchNos) {
-        if (CollectionUtil.isEmpty(merchNos)) {
-            log.info("No merchant add to bulkProcessor.");
-            return 0;
-        }
-        int totalProcessed = 0;
-        int batchSize = 5000;
-        int totalBatch = (int) Math.ceil((double) merchNos.size() / batchSize);
-        for (int i = 0; i < totalBatch; i++) {
-            int fromIndex = i * batchSize;
-            int toIndex = Math.min((i + 1) * batchSize, merchNos.size());
-            List<String> merchNoBatch = merchNos.subList(fromIndex, toIndex);
-            if (CollectionUtil.isEmpty(merchNoBatch)) {
-                continue;
-            }
-            List<MerchantShort> merchantList = this.merchDataRepository.selectMerchShortBatch(merchNoBatch);
-            addToBulkProcessor(merchantList, false);
-            totalProcessed += merchantList.size();
-        }
-        return totalProcessed;
-    }
 
     public void addToBulkProcessor(List<MerchantShort> merchList, boolean isFlushNow) {
         if (CollectionUtil.isEmpty(merchList)) {
@@ -455,13 +263,14 @@ public class RetryService {
         try {
             // this.restHighLevelClient
             for (MerchantShort merch : merchList) {
-//                Map<String, Object> updateMap = new HashMap<>();
-//                updateMap.put("tag_ids", merch.getTagIds());
-//                UpdateRequest updateRequest = new UpdateRequest("merchant_info", merch.getMerchNo()).
-//                        doc(updateMap);
-//                this.retryBulkProcessor.add(updateRequest);
-                IndexRequest request = new IndexRequest("merchant_info").id(merch.getMerchNo()).source(merch.buildMapWithoutId());
-                this.retryBulkProcessor.add(request);
+               BulkOperation bulkOperation =  BulkOperation.of(op -> op
+                        .index(idx -> idx
+                                .index(MerchantInfo.ALIAS_INDEX_NAME)
+                                .id(merch.getMerchNo())
+                                .document(merch.buildMapWithoutId())
+                        )
+                );
+                this.retryBulkProcessor.add(bulkOperation);
             }
             // 加入后立即刷新
             if (isFlushNow) {
@@ -475,14 +284,6 @@ public class RetryService {
     }
 
 
-    @Transactional
-    public void deleteFailByMerchNo(String merchNo) {
-        try {
-            this.merchSyncFailedDocRepository.deleteByMerchNo(merchNo);
-        } catch (Exception e) {
-            log.error("Error deleting retry record from database for merchant: {}", merchNo, e);
-        }
-    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void deleteBatchFail(List<String> merchNos, String indexName) {
@@ -492,23 +293,26 @@ public class RetryService {
         }
 
         final int batchSize = 5000;
-        final int totalBatch = (int)Math.ceil((double) merchNos.size()/batchSize);
+        final int totalBatch = (int) Math.ceil((double) merchNos.size() / batchSize);
+
         for (int i = 0; i < totalBatch; i++) {
             int fromIndex = i * batchSize;
-            int toIndex = Math.min((i+1)*batchSize, merchNos.size());
+            int toIndex = Math.min((i + 1) * batchSize, merchNos.size());
             List<String> deleteBatch = merchNos.subList(fromIndex, toIndex);
+
             if (CollectionUtil.isNotEmpty(deleteBatch)) {
                 this.merchSyncFailedDocRepository.deleteBatchByIndexName(deleteBatch, indexName);
-                log.debug("Deleted batch {}/{} of {} records", i + 1, totalBatch, deleteBatch.size());
+                log.debug("[Retry Service] Deleted batch {}/{} of {} records", i + 1, totalBatch, deleteBatch.size());
             }
         }
-        log.info("Successfully deleted {} retry records in batch ({} batches)", merchNos.size(), totalBatch);
+        log.info("[Retry Service] Successfully deleted {} retry records in batch ({} batches)", merchNos.size(), totalBatch);
     }
 
 
     /**
      * 删除默认为别名的失败记录
-     * @param merchNos
+     *
+     * @param merchNos 商户号集合
      */
     @Transactional
     public void deleteBatchFailDefaultIndexName(List<String> merchNos) {
@@ -516,34 +320,7 @@ public class RetryService {
     }
 
 
-    @Transactional
-    public void deleteBatchFailByMerchNo(List<String> merchNos) {
-        if (merchNos == null || merchNos.isEmpty()) {
-            log.info("No merchant numbers to delete in batch");
-            return;
-        }
 
-        int batchSize = 5000;
-        int totalBatch = (int) Math.ceil((double) merchNos.size() / batchSize);
-        for (int i = 0; i < totalBatch; i++) {
-            int fromIndex = i * batchSize;
-            int toIndex = Math.min((i + 1) * batchSize, merchNos.size());
-            List<String> deleteBath = merchNos.subList(fromIndex, toIndex);
-            if (CollectionUtil.isNotEmpty(deleteBath)) {
-                this.merchSyncFailedDocRepository.deleteBatchByMerchNo(merchNos);
-            }
-            log.debug("Deleted batch {}/{} of {} records", i + 1, totalBatch, deleteBath.size());
-        }
-        log.info("Successfully deleted {} retry records in batch ({} batches)", merchNos.size(), totalBatch);
-    }
-
-    /**
-     * 删除不存在对应商户的记录
-     */
-    @Transactional
-    public void deleteNotExist() {
-        this.merchSyncFailedDocRepository.deleteFailNoExist();
-    }
 
 
     /**
@@ -570,7 +347,7 @@ public class RetryService {
             log.info("停止重试服务...");
             this.isRunning = false;
             retryBulkProcessor.flush();
-            retryBulkProcessor.awaitClose(30, TimeUnit.SECONDS);
+            retryBulkProcessor.close();
             log.info("Flushed bulk processor during shutdown");
         } catch (Exception e) {
             log.error("Failed to flush bulk processor during shutdown", e);

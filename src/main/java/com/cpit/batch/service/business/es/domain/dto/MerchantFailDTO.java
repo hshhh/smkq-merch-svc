@@ -1,9 +1,6 @@
 package com.cpit.batch.service.business.es.domain.dto;
 
 import cn.hutool.core.util.StrUtil;
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableField;
-import com.baomidou.mybatisplus.annotation.TableId;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -42,10 +39,10 @@ public class MerchantFailDTO {
     // 商户名，中文分词，模糊查询，筛选
     private String merchNm;
 
-    // mcc一类目名
+    // MCC 一类目名
     private String mccLev1CategoryNm;
 
-    // mcc二类目名
+    // MCC 二类目名
     private String mccLev2CategoryNm;
 
     // 标签id数组，与、或、非筛选
@@ -75,7 +72,7 @@ public class MerchantFailDTO {
     // 省分公司简称
     private String provinceName;
 
-    // MCC一级级类目代码
+    // MCC 一级级类目代码
     private String mccLev1CategoryCd;
 
     // MCC二级类目代码，筛选
@@ -88,12 +85,13 @@ public class MerchantFailDTO {
 
 
     /**
-     * 构建没有id的Map
+     * 构建商户 Map
      *
-     * @return
+     * @return 商户 Map
      */
     public Map<String, Object> buildMapWithoutId() {
         Map<String, Object> mp = new HashMap<>();
+        mp.put("id", merchId);
         mp.put("merch_no", merchNo);
         mp.put("merch_nm", merchNm);
         mp.put("mcc_lev1_category_nm", StrUtil.blankToDefault(mccLev1CategoryNm, ""));

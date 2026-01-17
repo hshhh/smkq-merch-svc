@@ -5,6 +5,7 @@ import lombok.Data;
 
 /**
  * 失败项信息 merchNo和对应的错误信息
+ * @author huangshihao
  */
 @Data
 @AllArgsConstructor

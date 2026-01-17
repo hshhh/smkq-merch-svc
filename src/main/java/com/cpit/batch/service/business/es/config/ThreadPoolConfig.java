@@ -5,9 +5,12 @@ import org.springframework.context.annotation.Configuration;
 
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadPoolExecutor;
 
+/**
+ * Elasticsearch 异步任务线程池配置
+ * @author huangshihao
+ */
 @Configuration
 public class ThreadPoolConfig {
 

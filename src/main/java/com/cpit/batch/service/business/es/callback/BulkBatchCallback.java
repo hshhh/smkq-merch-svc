@@ -4,6 +4,7 @@ import com.cpit.batch.service.business.es.domain.dto.BulkResultContext;
 
 /**
  * 批量处理回调接口，用于批量操作后完成后处理结果
+ * @author huangshihao
  */
 public interface BulkBatchCallback {
 

@@ -1,18 +1,16 @@
-package com.cpit.batch.service.business.es.repository;
+package com.cpit.batch.service.business.es.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.cpit.batch.service.business.es.entity.MerchSyncPartCheckpoint;
+import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Repository;
 
 /**
-* 商户同步任务分片Repository
-* <p>MerchSyncPartCheckpointRepository
-*
-* @author lp.kang
-* @date 2025/12/28
-*/
-@Repository
+ * 断点分区数据访问层
+ * @author huangshihao
+ */
+@Mapper
 public interface MerchSyncPartCheckpointRepository extends BaseMapper<MerchSyncPartCheckpoint> {
 
     /**
@@ -24,5 +22,11 @@ public interface MerchSyncPartCheckpointRepository extends BaseMapper<MerchSyncP
      */
     int updateCheckpoint(@Param("taskId") Long taskId, @Param("partitionId") Integer partitionId, @Param("lastId") Long lastId);
 
+    /**
+     * 获取断点
+     * @param taskId
+     * @param partitionId
+     * @return
+     */
     Long selectLastId(@Param("taskId") Long taskId, @Param("partitionId") Integer partitionId);
 }

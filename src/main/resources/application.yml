@@ -20,6 +20,7 @@ spring:
   elasticsearch:
     uris: http://localhost:9200
     connection-timeout: 10s
+    socket-timeout: 60s
 
   # JSON Configuration
   jackson:
@@ -38,6 +39,8 @@ mybatis-plus:
 
 # Logging Configuration
 logging:
+  charset:
+    console: UTF-8  # 强制控制台使用 UTF-8
   level:
     root: info
     com.cpit.batch: debug
@@ -49,11 +52,11 @@ merchant:
   sync:
     batch-size: 100
     retry:
-      max-attempts: 3
+      max-attempts: 5
       delay: 30000
       exponential-backoff: true
     partition:
-      count: 10
+      count: 1
       page-size: 1000
     es:
       bulk-size: 500
