@@ -148,18 +148,20 @@ public class BulkProcessorFactory {
                                   Throwable failure) {
                 log.error("Bulk submission failed due to transport error: ID={}",
                         executionId, failure);
-                EsFailureStatus status = EsErrorAnalyzer.analyze(failure);
-
-                if (status == EsFailureStatus.TIMEOUT || status == EsFailureStatus.DOWN) {
-                    log.warn("Task = {} Partition {}: " + "触发超时减速保护...", taskId, partitionId);
-                    adjustRate(true);
-                }
-
-                if (callback == null || request.operations().isEmpty()) {
-                    return;
-                }
 
                 try {
+
+                    EsFailureStatus status = EsErrorAnalyzer.analyze(failure);
+
+                    if (status == EsFailureStatus.TIMEOUT || status == EsFailureStatus.DOWN) {
+                        log.warn("Task = {} Partition {}: " + "触发超时减速保护...", taskId, partitionId);
+                        adjustRate(true);
+                    }
+
+                    if (callback == null || request.operations().isEmpty()) {
+                        return;
+                    }
+
 
                     List<FailedItem> failedItems = request.operations().stream().
                             map(r -> FailedItem.of(extractId(r), "网络连接错误")).collect(Collectors.toList());
