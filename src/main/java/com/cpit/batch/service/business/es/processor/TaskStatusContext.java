@@ -49,5 +49,4 @@ public class TaskStatusContext {
         // 活跃分区数小于等于 0 时，所有分区 work 都完成
         return activeCount.get() <= 0;
     }
-
 }

@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 @Data
-@TableName("merchant_info")
+@TableName(value = "merchant_info", autoResultMap = true)
 public class MerchantShort {
 
     private Long id;
