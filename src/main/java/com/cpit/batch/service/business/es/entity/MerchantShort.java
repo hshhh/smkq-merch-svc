@@ -2,7 +2,9 @@ package com.cpit.batch.service.business.es.entity;
 
 import cn.hutool.core.util.StrUtil;
 
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.cpit.batch.service.business.es.handler.PgTextArrayTypeHandler;
 import lombok.Data;
 
 
@@ -30,9 +32,11 @@ public class MerchantShort {
     private String mccLev2CategoryNm;
 
     // 标签id数组，与、或、非筛选
+    @TableField(typeHandler = PgTextArrayTypeHandler.class)
     private List<String> tagIds;
 
     // 标签名数组，展示
+    @TableField(typeHandler = PgTextArrayTypeHandler.class)
     private List<String> tagNames;
 
     // 星级名
@@ -62,7 +66,8 @@ public class MerchantShort {
     // MCC 二级类目代码，筛选条件
     private String mccLev2CategoryCd;
 
-    // 机构祖先链数组 - 邮务机构号数组，聚合展示
+    // 机构祖先链数组 - 邮务机构号数组，
+    @TableField(typeHandler = PgTextArrayTypeHandler.class)
     private List<String> ancestorChain;
 
     private Integer tagVersion;

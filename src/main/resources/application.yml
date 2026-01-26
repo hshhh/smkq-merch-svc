@@ -2,6 +2,29 @@
 spring:
   application:
     name: merchant-es-sync
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: merchant-sync-group
+      # 当没有找到位点时，从最开始消费
+      auto-offset-reset: earliest
+      # 开启手动提交，配合你代码里的 Acknowledgment
+      enable-auto-commit: false
+      # 配置反序列化器
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # 每次拉取条数，千万数据建议调大，提高吞吐量
+      max-poll-records: 500
+    listener:
+      # 手动提交模式，业务处理成功后才提交
+      ack-mode: manual_immediate
+      # 并行度：建议设置为 kafka分区数一致
+      concurrency: 3
+      # 批量监听模式
+      type: batch
+    producer:
+      batch-size: 16384
+      buffer-memory: 33554432
 
   # Database Configuration
   datasource:
