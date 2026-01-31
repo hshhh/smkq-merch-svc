@@ -66,7 +66,7 @@ public class RetryWorker implements Runnable {
         this.context = context;
 
         // 创建批量处理器 分区id为999, 处理回调为 handleBatchResult
-        processor = bulkProcessorFactory.getOrCreateProcessor(taskId, 999, this::handleBatchResult);
+        processor = bulkProcessorFactory.getOrCreateProcessor(999, this::handleBatchResult);
     }
 
     /**

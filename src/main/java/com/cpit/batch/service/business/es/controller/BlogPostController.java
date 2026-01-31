@@ -44,5 +44,4 @@ public class BlogPostController {
     public ResponseData getProgress() {
         return ResponseData.success(syncManagerService.getStat());
     }
-
 }

@@ -59,7 +59,7 @@ public class BulkProcessorFactory {
     @Getter
     private Semaphore globalPermits;
 
-    private final Map<Integer, BulkIngester<BulkContext>> processorMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, BulkIngester<BulkContext>> processorMap = new ConcurrentHashMap<>();
 
     @PostConstruct
     public void init() {
@@ -92,15 +92,14 @@ public class BulkProcessorFactory {
 
     /**
      * 获取或创建批量处理器
-     * @param taskId 任务 id
      * @param partitionId 分区 id
      * @param callback 批量回调
      * @return 批量处理器
      */
-    public BulkIngester<BulkContext> getOrCreateProcessor(long taskId, int partitionId, BulkBatchCallback callback) {
+    public BulkIngester<BulkContext> getOrCreateProcessor(int partitionId, BulkBatchCallback callback) {
 
         // 检查是否已存在处理器
-        BulkIngester<BulkContext> bulkProcessor = processorMap.get(partitionId);
+         BulkIngester<BulkContext> bulkProcessor = processorMap.get(partitionId);
         // 如果存在则直接返回
         if (bulkProcessor != null) {
             return bulkProcessor;
@@ -111,7 +110,9 @@ public class BulkProcessorFactory {
 
             @Override
             public void beforeBulk(long executionId, BulkRequest bulkRequest, List<BulkContext> contexts) {
-                log.debug("Task {} Partition {}: 开始发送批次 {}", taskId, partitionId, executionId);
+                Long taskId = !contexts.isEmpty() ? contexts.getLast().taskIdOpt().orElse(-1L) : null;
+                log.debug("Task {} Partition {}: 开始发送批次 {}，size: {}",
+                        taskId, partitionId, executionId, bulkRequest.operations().size());
             }
 
             @Override
@@ -120,21 +121,27 @@ public class BulkProcessorFactory {
                     return;
                 }
 
+                List<String> successIds = response.items().stream()
+                        .filter(item -> item.error() == null)
+                        .map(BulkResponseItem::id)
+                        .toList();
+
+                List<FailedItem> failItems = response.items().stream()
+                        .filter(item -> item.error() != null)
+                        .map(item -> FailedItem.of(item.id(), item.error().reason()))
+                        .toList();
+
+                Long lastDbId = contexts.isEmpty() ? null : contexts.getLast().lastDbId();
+                Long taskId = contexts.isEmpty() ? null : contexts.getLast().taskIdOpt().orElse(-1L);
+
+                BulkResultContext resultContext = new BulkResultContext(taskId != null ? taskId : -1L,
+                        partitionId,
+                        lastDbId,
+                        successIds,
+                        failItems,
+                        null);
+
                 try {
-                    List<String> successIds = response.items().stream()
-                            .filter(item -> item.error() == null)
-                            .map(BulkResponseItem::id)
-                            .toList();
-
-                    List<FailedItem> failItems = response.items().stream()
-                            .filter(item -> item.error() != null)
-                            .map(item -> FailedItem.of(item.id(), item.error().reason()))
-                            .toList();
-
-                    Long lastDbId = contexts.isEmpty() ? null : contexts.getLast().lastDbId();
-
-                    BulkResultContext resultContext = new BulkResultContext(taskId, partitionId, lastDbId, successIds, failItems, null);
-
                     callback.handleBatchResult(resultContext);
                 } catch (Exception e) {
                     log.error("taskId = {}, partitionId = {}, 批次{}回调处理部分失败执行异常", taskId, partitionId, executionId);
@@ -149,28 +156,27 @@ public class BulkProcessorFactory {
                 log.error("Bulk submission failed due to transport error: ID={}",
                         executionId, failure);
 
+                EsFailureStatus status = EsErrorAnalyzer.analyze(failure);
+
+                if (status == EsFailureStatus.TIMEOUT || status == EsFailureStatus.DOWN) {
+                    log.warn("Partition {}: " + "触发超时减速保护...", partitionId);
+                    adjustRate(true);
+                }
+
+                if (callback == null || request.operations().isEmpty()) {
+                    return;
+                }
+
+                List<FailedItem> failedItems = request.operations().stream().
+                        map(r -> FailedItem.of(extractId(r), "网络连接错误")).collect(Collectors.toList());
+
+                Long lastDbId = contexts.isEmpty() ? null : contexts.getLast().lastDbId();
+                Long taskId = contexts.isEmpty() ? null : contexts.getLast().taskIdOpt().orElse(-1L);
+
+                BulkResultContext context = new BulkResultContext(taskId != null ? taskId : -1L,
+                        partitionId, lastDbId, new ArrayList<>(), failedItems,
+                        failure.getMessage());
                 try {
-
-                    EsFailureStatus status = EsErrorAnalyzer.analyze(failure);
-
-                    if (status == EsFailureStatus.TIMEOUT || status == EsFailureStatus.DOWN) {
-                        log.warn("Task = {} Partition {}: " + "触发超时减速保护...", taskId, partitionId);
-                        adjustRate(true);
-                    }
-
-                    if (callback == null || request.operations().isEmpty()) {
-                        return;
-                    }
-
-
-                    List<FailedItem> failedItems = request.operations().stream().
-                            map(r -> FailedItem.of(extractId(r), "网络连接错误")).collect(Collectors.toList());
-
-                    Long lastDbId = contexts.isEmpty() ? null : contexts.getLast().lastDbId();
-
-                    BulkResultContext context = new BulkResultContext(taskId,
-                            partitionId, lastDbId, new ArrayList<>(), failedItems,
-                            failure.getMessage());
                     callback.handleBatchResult(context);
                 } catch (Exception e) {
                     log.error("taskId = {}, partitionId = {}, 批次{}回调处理全部失败执行异常", taskId, partitionId, executionId);

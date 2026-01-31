@@ -5,7 +5,7 @@ spring:
   kafka:
     bootstrap-servers: localhost:9092
     consumer:
-      group-id: merchant-sync-group
+      group-id: merchant-sync-group-v2
       # 当没有找到位点时，从最开始消费
       auto-offset-reset: earliest
       # 开启手动提交，配合你代码里的 Acknowledgment
@@ -15,6 +15,7 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # 每次拉取条数，千万数据建议调大，提高吞吐量
       max-poll-records: 500
+      heartbeat-interval: 3000
     listener:
       # 手动提交模式，业务处理成功后才提交
       ack-mode: manual_immediate
@@ -58,7 +59,8 @@ mybatis-plus:
   type-aliases-package: com.cpit.batch.service.business.es.entity
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    #log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
 
 # Logging Configuration
 logging:
@@ -66,8 +68,8 @@ logging:
     console: UTF-8  # 强制控制台使用 UTF-8
   level:
     root: info
-    com.cpit.batch: debug
-    org.springframework.jdbc: debug
+    com.cpit.batch: info
+    org.springframework.jdbc: info
     org.elasticsearch.client: debug
 
 # Application Specific Configuration
@@ -79,7 +81,7 @@ merchant:
       delay: 30000
       exponential-backoff: true
     partition:
-      count: 1
+      count: 8
       page-size: 1000
     es:
       bulk-size: 500

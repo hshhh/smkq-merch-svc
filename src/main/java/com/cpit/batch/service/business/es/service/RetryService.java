@@ -176,7 +176,7 @@ public class RetryService {
 
 
 
-    @Scheduled(fixedRateString = "${retry.check-interval:30000}")
+    //@Scheduled(fixedRateString = "${retry.check-interval:30000}")
     public void retryFailedMerch() {
         if (isRunning) {
             log.info("[RetryService] Retry fail merch whose index name is merchant_info started...");

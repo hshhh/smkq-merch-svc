@@ -107,7 +107,7 @@ public class MerchantInfoServiceImpl implements MerchantInfoService {
         }
 
         // 传入同步任务里，向新索引写入全量数据
-        boolean isSuccess = this.syncManagerService.startSync(newIndexName, LocalDate.now());
+        boolean isSuccess = syncManagerService.startSync(newIndexName, LocalDate.now());
         if (!isSuccess) {
             log.error("[MerchantInfoService] 向新索引[{}]同步全量数据失败! 请在商户同步任务表查看失败原因", newIndexName);
             return;
@@ -129,7 +129,6 @@ public class MerchantInfoServiceImpl implements MerchantInfoService {
         } else {
 
             // TODO 启动分桶对账定位具体差异
-
             log.info("[MerchantInfoService] ES新索引[{}]和数据库表[merchant_info], 不切换索引", newIndexName);
             log.info("---------[MerchantInfoService] 滚动式同步merchant_info全量数据 to 新索引[{}] 失败!---------", newIndexName);
         }

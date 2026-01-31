@@ -15,13 +15,13 @@ import org.springframework.stereotype.Component;
 public class MerchantSyncProperties {
 
     // 批量操作数量
-    private int bulkActions = 5000;
+    private int bulkActions = 3000;
 
     // 最大待处理文档数量
-    private int maxPendingDocs = 200000;
+    private int maxPendingDocs = 20000;
 
     // 总分区数
-    private int totalPartitions = 15;
+    private int totalPartitions = 8;
 
     // 每个分区的批量操作数量
     private int batchSize = 7500;

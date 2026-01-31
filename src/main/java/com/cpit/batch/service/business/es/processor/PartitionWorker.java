@@ -104,7 +104,7 @@ public class PartitionWorker implements Runnable {
             mainCallback = callback;
         }
         // 创建批量处理器, 并注册回调
-        this.processor = factory.getOrCreateProcessor(taskId, partitionId, mainCallback);
+        this.processor = factory.getOrCreateProcessor(partitionId, mainCallback);
     }
 
     /**
@@ -147,7 +147,7 @@ public class PartitionWorker implements Runnable {
                         log.error("获取信号量失败：", e);
                     }
                     // 设置上下文并构建索引请求最后添加到批量处理器
-                    BulkContext bulkContext = new BulkContext(m.getId());
+                    BulkContext bulkContext = new BulkContext(m.getId(), taskId);
                     BulkOperation bulkOperation = BulkOperation.of(op -> op
                             .index(idx -> idx
                                     .index(targetIndexName)
@@ -216,6 +216,11 @@ public class PartitionWorker implements Runnable {
         if (context == null) {
             return;
         }
+        // 从上下文获取任务id和断点id
+        log.info("taskId = {}, lastDbId = {}, success num = {}, fail num = {}",
+                context.getTaskId(), context.getLastDbId(), context.getSuccessNos().size(),
+                context.getFailedItems().size());
+
         Long lastId = context.getLastDbId();
         if (lastId == null) {
             log.error("任务 {} 分区 {}: 获取最后处理的ID失败", context.getTaskId(), context.getPartitionId());
@@ -229,7 +234,7 @@ public class PartitionWorker implements Runnable {
             this.retryService.enqueueRetryList(merchNoList, context.getGlobalErrorMessage(), targetIndexName);
 
             log.info("[partitionWorker {}] taskId = {} , " + "{} merchNos process failed",
-                    partitionId, taskId, failedItems.size());
+                    partitionId, context.getTaskId(), failedItems.size());
 
             // 失败统计
             stats.addFailed(failedItems.size());
@@ -237,13 +242,13 @@ public class PartitionWorker implements Runnable {
         List<String> successList = context.getSuccessNos();
         if (CollectionUtil.isNotEmpty(successList)) {
             log.debug("[partitionWorker {}] taskId = {} , " + "{} merchNos process success",
-                    partitionId, taskId, successList.size());
+                    partitionId, context.getTaskId(), successList.size());
 
             // 成功统计
             stats.addSuccess(successList.size());
         }
 
         // 进入重试表后，更新断点 Update the checkpoint with the last processed id
-        this.merchDataService.updatePartitionCheckpoint(taskId, partitionId, lastId);
+        this.merchDataService.updatePartitionCheckpoint(context.getTaskId(), partitionId, lastId);
     }
 }

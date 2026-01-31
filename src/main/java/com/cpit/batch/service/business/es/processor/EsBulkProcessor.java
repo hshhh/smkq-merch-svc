@@ -100,7 +100,7 @@ public class EsBulkProcessor {
                         b.client(client)
                         .listener(listener)
                          // 每 7500 个操作提交一次
-                        .maxOperations(7500)
+                        .maxOperations(1000)
                          // 每 10MB 提交一次
                         .maxSize(10 * 1024 * 1024)
                          // 16 个并发

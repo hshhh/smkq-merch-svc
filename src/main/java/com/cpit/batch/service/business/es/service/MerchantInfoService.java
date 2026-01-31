@@ -5,9 +5,6 @@ package com.cpit.batch.service.business.es.service;
 public interface MerchantInfoService {
 
 
-
-
-
     /**
      * 加工商户简表并同步至 ES
      */
